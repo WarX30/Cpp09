@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
+#include <ctime>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -58,33 +59,10 @@ void PmergeMe::parseInput(int argc, char **argv)
 		this->_deq.push_back(num);
 	}
 }
-/*static void makePairs(const std::vector<int> &sequence,
-			std::vector<std::pair<int, int> > &pairs,
-			int &oddElement, bool &hasOdd)
-{
-	size_t i = 0;
-	hasOdd = (sequence.size() % 2 != 0);
-	oddElement = 0;
 
-	size_t limit = sequence.size();
-	if (hasOdd)
-	{
-		oddElement = sequence.back();
-		limit--;
-	}
-	while(i < limit)
-	{
-		int first = sequence[i];
-		int second = sequence[i + 1];
-		if (first > second)
-			std::swap(first, second);
-		pairs.push_back(std::make_pair(first, second));
-		i += 2;
-	}
-}*/
-
-static void makePairs(const std::vector<int> &sequence,
-	std::vector<Pair>& pairs,
+template <typename Sequence, typename PairContainer>
+static void makePairs(const  Sequence& sequence,
+	PairContainer& pairs,
 	int &oddElement,
 	bool &hasOdd)
 {
@@ -115,29 +93,38 @@ static void makePairs(const std::vector<int> &sequence,
 	}
 }
 
-static void reorderPairs(std::vector<Pair>& pairs,
-				const std::vector<int>& sortedLarges)
+template <typename PairContainer, typename Sequence, typename UsedContainer>
+static void reorderPairs(PairContainer& pairs,
+				const Sequence& sortedLarges)
 {
-	std::vector<Pair> reordered;
-	std::vector<bool> used(pairs.size(), false);
+	PairContainer reordered;
+	UsedContainer used(pairs.size(), false);
 
 	for (size_t i = 0; i < sortedLarges.size(); i++)
 	{
+		bool found = false;
 		for (size_t j = 0; j < pairs.size(); j++)
 		{
 			if (!used[j] && pairs[j].large == sortedLarges[i])
 			{
 				reordered.push_back(pairs[j]);
 				used[j] = true;
+				found = true;
 				break;
 			}
 		}
+		if (!found)
+			throw std::runtime_error("Error: pair association failed.");
 	}
+	if (reordered.size() != pairs.size())
+		throw std::runtime_error("Error: incomplete pair ordering.");
+
 	pairs = reordered;
 }
 
-static void buildMainChain(const std::vector<Pair>& pairs,
-				std::vector<Element>& mainChain)
+template <typename PairContainer, typename Chain>
+static void buildMainChain(const PairContainer& pairs,
+				Chain& mainChain)
 {
 	if (pairs.empty())
 		return ;
@@ -158,9 +145,10 @@ static void buildMainChain(const std::vector<Pair>& pairs,
 	}
 }
 
-static std::vector<size_t> makeInsertionOrder(size_t pairCount)
+template <typename OrderContainer>
+static OrderContainer makeInsertionOrder(size_t pairCount)
 {
-	std::vector<size_t> order;
+	OrderContainer order;
 
 	size_t previous = 1;
 	size_t current = 3;
@@ -177,6 +165,9 @@ static std::vector<size_t> makeInsertionOrder(size_t pairCount)
 			order.push_back(i);
 			i--;
 		}
+		
+		if (previous > (std::numeric_limits<size_t>::max() - current) / 2)
+			break;
 
 		size_t next = current + 2 * previous;
 		previous = current;
@@ -185,10 +176,14 @@ static std::vector<size_t> makeInsertionOrder(size_t pairCount)
 	return order;
 }
 
-static void insertRemainingPairs(const std::vector<Pair> &pairs,
-		std::vector<Element> &mainChain)
+template <typename PairContainer, typename Chain, typename OrderContainer>
+static void insertRemainingPairs(const PairContainer& pairs,
+		Chain& mainChain)
 {
-	std::vector<size_t> order = makeInsertionOrder(pairs.size());
+	size_t pairCount = pairs.size();
+
+	OrderContainer order = makeInsertionOrder<OrderContainer>(pairCount);
+
 	for (size_t i = 0; i < order.size(); i++)
 	{
 		size_t pairIndex = order[i] - 1;
@@ -196,19 +191,22 @@ static void insertRemainingPairs(const std::vector<Pair> &pairs,
 		int small = pairs[pairIndex].small;
 		size_t partnerId = pairs[pairIndex].id;
 
-		std::vector<Element>::iterator partner = mainChain.begin();
+		typename Chain::iterator partner = mainChain.begin();
+
 		while (partner != mainChain.end())
 		{
 			if (partner->pairId == partnerId)
 				break;
 			++partner;
 		}
+		if (partner == mainChain.end())
+			throw std::runtime_error("Error: partner not found.");
 
-		std::vector<Element>::iterator pos;
+		typename Chain::iterator pos;
 
 		pos = std::lower_bound(mainChain.begin(), partner, small, ElementCompare());
-		Element element;
 
+		Element element;
 		element.value = small;
 		element.pairId = partnerId;
 
@@ -216,9 +214,10 @@ static void insertRemainingPairs(const std::vector<Pair> &pairs,
 	}
 }
 
-static void insertOdd(int oddElement, std::vector<Element>& mainChain)
+template <typename Chain>
+static void insertOdd(int oddElement, Chain& mainChain)
 {
-	std::vector<Element>::iterator pos;
+	typename Chain::iterator pos;
 
 	pos = std::lower_bound(mainChain.begin(), mainChain.end(), oddElement, ElementCompare());
 	
@@ -230,14 +229,17 @@ static void insertOdd(int oddElement, std::vector<Element>& mainChain)
 	mainChain.insert(pos, element);
 }
 
-std::vector<int> fordJohnson(const std::vector<int>& sequence)
+template <typename Container>
+Container fordJohnson(const Container& sequence)
 {
 	if (sequence.size() <= 1)
 		return sequence;
 
-	std::vector<Pair> pairs;
-	std::vector<int> larges;
-	std::vector<Element> mainChain;
+	typedef ContainerTraits<Container> Traits;
+	
+	typename Traits::PairContainer pairs;
+	typename Traits::IntContainer larges;
+	typename Traits::Chain mainChain;
 
 	int oddElement = 0;
 	bool hasOdd = false;
@@ -248,15 +250,19 @@ std::vector<int> fordJohnson(const std::vector<int>& sequence)
 	for(size_t i = 0; i < pairs.size(); i++)
 		larges.push_back(pairs[i].large);
 
-	std::vector<int> sortedLarges = fordJohnson(larges);
-	reorderPairs(pairs, sortedLarges);
+	typename Traits::IntContainer sortedLarges = fordJohnson(larges);
+	reorderPairs<typename Traits::PairContainer,
+			     typename Traits::IntContainer,
+				 typename Traits::UsedContainer>(pairs, sortedLarges);
 	buildMainChain(pairs, mainChain);
-	insertRemainingPairs(pairs, mainChain);
+	insertRemainingPairs<typename Traits::PairContainer,
+						 typename Traits::Chain,
+						 typename Traits::IndexContainer>(pairs, mainChain);
 
 	if (hasOdd)
 		insertOdd(oddElement, mainChain);
 
-	std::vector<int> result;
+	typename Traits::IntContainer result;
 	for (size_t i = 0; i < mainChain.size(); i++)
 		result.push_back(mainChain[i].value);
 	
@@ -266,4 +272,34 @@ std::vector<int> fordJohnson(const std::vector<int>& sequence)
 void PmergeMe::sortVector()
 {
 	this->_vec = fordJohnson(this->_vec);
+}
+
+void PmergeMe::sortDeque()
+{
+	this->_deq = fordJohnson(this->_deq);
+}
+
+void PmergeMe::sort(double &timeVec, double &timeDeq)
+{
+	// Time to tri Vector
+	clock_t	startVec = clock();
+	this->sortVector();
+	clock_t endVec = clock();
+	timeVec = static_cast<double>(endVec - startVec) / CLOCKS_PER_SEC * 1000000.0;
+
+	// Time to tri Deque
+	clock_t	startDeq = clock();
+	this->sortDeque();
+	clock_t endDeq = clock();
+	timeDeq = static_cast<double>(endDeq - startDeq) / CLOCKS_PER_SEC * 1000000.0;
+}
+
+const std::vector<int> &PmergeMe::getVector() const
+{
+	return this->_vec;
+}
+
+const std::deque<int> &PmergeMe::getDeque() const
+{
+	return this->_deq;
 }
