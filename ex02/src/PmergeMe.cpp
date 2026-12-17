@@ -1,12 +1,10 @@
 #include "../include/PmergeMe.hpp"
-#include "../include/color.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
 #include <ctime>
-#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -178,55 +176,48 @@ static OrderContainer makeInsertionOrder(size_t pairCount)
 
 template <typename PairContainer, typename Chain, typename OrderContainer>
 static void insertRemainingPairs(const PairContainer& pairs,
-		Chain& mainChain)
+		Chain& mainChain, int oddElement, bool hasOdd)
 {
-	size_t pairCount = pairs.size();
+	size_t insertCount = pairs.size() + hasOdd;
 
-	OrderContainer order = makeInsertionOrder<OrderContainer>(pairCount);
+	OrderContainer order = makeInsertionOrder<OrderContainer>(insertCount);
 
 	for (size_t i = 0; i < order.size(); i++)
 	{
-		size_t pairIndex = order[i] - 1;
-
-		int small = pairs[pairIndex].small;
-		size_t partnerId = pairs[pairIndex].id;
-
-		typename Chain::iterator partner = mainChain.begin();
-
-		while (partner != mainChain.end())
-		{
-			if (partner->pairId == partnerId)
-				break;
-			++partner;
-		}
-		if (partner == mainChain.end())
-			throw std::runtime_error("Error: partner not found.");
-
-		typename Chain::iterator pos;
-
-		pos = std::lower_bound(mainChain.begin(), partner, small, ElementCompare());
-
+		size_t index = order[i] - 1;
 		Element element;
-		element.value = small;
-		element.pairId = partnerId;
+		typename Chain::iterator end = mainChain.end();
+
+		if (index < pairs.size())
+		{
+			int small = pairs[index].small;
+			size_t partnerId = pairs[index].id;
+
+			typename Chain::iterator partner = mainChain.begin();
+
+			while (partner != mainChain.end())
+			{
+				if (partner->pairId == partnerId)
+					break;
+				++partner;
+			}
+				if (partner == mainChain.end())
+					throw std::runtime_error("Error: partner not found.");
+
+				end = partner;
+				element.value = small;
+				element.pairId = partnerId;
+		}
+		else
+		{
+			element.value = oddElement;
+			element.pairId = 0;
+		}
+		typename Chain::iterator pos;
+		pos = std::lower_bound(mainChain.begin(), end, element.value, ElementCompare());
 
 		mainChain.insert(pos, element);
 	}
-}
-
-template <typename Chain>
-static void insertOdd(int oddElement, Chain& mainChain)
-{
-	typename Chain::iterator pos;
-
-	pos = std::lower_bound(mainChain.begin(), mainChain.end(), oddElement, ElementCompare());
-	
-	Element element;
-
-	element.value = oddElement;
-	element.pairId = 0;
-	
-	mainChain.insert(pos, element);
 }
 
 template <typename Container>
@@ -257,10 +248,7 @@ Container fordJohnson(const Container& sequence)
 	buildMainChain(pairs, mainChain);
 	insertRemainingPairs<typename Traits::PairContainer,
 						 typename Traits::Chain,
-						 typename Traits::IndexContainer>(pairs, mainChain);
-
-	if (hasOdd)
-		insertOdd(oddElement, mainChain);
+						 typename Traits::IndexContainer>(pairs, mainChain, oddElement, hasOdd);
 
 	typename Traits::IntContainer result;
 	for (size_t i = 0; i < mainChain.size(); i++)
